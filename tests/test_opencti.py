@@ -18,7 +18,7 @@ def _indicator_node(**overrides):
         "valid_until": None,
         "created_at": "2026-01-01T00:00:00.000Z",
         "updated_at": "2026-01-02T00:00:00.000Z",
-        "objectLabel": {"edges": [{"node": {"value": "malware"}}]},
+        "objectLabel": [{"value": "malware"}, {"value": None}, {"value": "file"}],
         "externalReferences": {"edges": [{"node": {"source_name": "report", "url": "https://example.test/report"}}]},
     }
     node.update(overrides)
@@ -56,8 +56,8 @@ def test_list_indicators_pages_through_opencti(httpx_mock):
         json={
             "data": {
                 "indicators": {
-                    "pageInfo": {"hasNextPage": False, "endCursor": None},
-                    "edges": [{"node": _indicator_node(id="indicator--2", name="Second malware")}],
+                    "pageInfo": {"hasNextPage": False, "endCursor": "cursor-2"},
+                    "edges": [{"node": _indicator_node(id="indicator--2", name="Second malware", objectLabel=None)}],
                 }
             }
         },
@@ -77,14 +77,21 @@ def test_list_indicators_pages_through_opencti(httpx_mock):
     assert requests[0].headers["Authorization"] == "Bearer secret-token"
     first_payload = json.loads(requests[0].content)
     second_payload = json.loads(requests[1].content)
+    assert "objectLabel { value }" in " ".join(first_payload["query"].split())
     assert first_payload["variables"]["after"] is None
-    assert first_payload["variables"]["filters"]["filters"][0]["values"] == ["2026-01-01T00:00:00.000Z"]
+    assert first_payload["variables"]["filters"] == {
+        "mode": "and",
+        "filters": [{"key": ["updated_at"], "values": ["2026-01-01T00:00:00.000Z"], "operator": "gt", "mode": "or"}],
+        "filterGroups": [],
+    }
     assert second_payload["variables"]["after"] == "cursor-1"
+    assert second_payload["variables"]["filters"] == first_payload["variables"]["filters"]
     assert indicators[0].id == "indicator--1"
     assert indicators[0].sha256 == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-    assert indicators[0].labels == ["malware"]
+    assert indicators[0].labels == ["file", "malware"]
     assert indicators[0].external_references == ["report: https://example.test/report"]
     assert indicators[1].name == "Second malware"
+    assert indicators[1].labels == []
 
 
 def test_list_indicators_raises_on_graphql_errors(httpx_mock):

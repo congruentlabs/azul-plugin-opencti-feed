@@ -1,18 +1,16 @@
 import json
 import tempfile
 import unittest
-from pathlib import Path
 from unittest import mock
 
 import pendulum
 import pytest
 
 azm = pytest.importorskip("azul_bedrock.models_network", exc_type=ImportError)
-dispatcher = pytest.importorskip("azul_bedrock.dispatcher", exc_type=ImportError)
 azul_runner = pytest.importorskip("azul_runner", exc_type=ImportError)
 azr_settings = azul_runner.settings
 
-from azul_plugin_opencti_feed.main import AzulPluginOpenCTIFeed
+from azul_plugin_opencti_feed.main import AzulPluginOpenCTIFeed, main
 from azul_plugin_opencti_feed.opencti import OpenCTIIndicator
 
 
@@ -43,6 +41,7 @@ class PluginTests(unittest.TestCase):
     @mock.patch("pendulum.now", _now)
     def test_gen_indicator_event_maps_opencti_indicator_like_report_feeds(self):
         plugin = self.create_plugin()
+        author = {"category": "plugin", "name": "OpenCTIFeed-OpenCTI", "version": plugin.VERSION}
         indicator = OpenCTIIndicator(
             id="indicator--1",
             name="Known malware",
@@ -67,7 +66,7 @@ class PluginTests(unittest.TestCase):
                 "kafka_key": "opencti-feed-placeholder",
                 "action": "mapped",
                 "timestamp": "2026-05-21T07:00:00+00:00",
-                "author": {"category": "plugin", "name": "OpenCTIFeed-OpenCTI", "version": "2026.05.21"},
+                "author": author,
                 "entity": {
                     "md5": "cccccccccccccccccccccccccccccccc",
                     "sha1": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -98,7 +97,7 @@ class PluginTests(unittest.TestCase):
                             "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                             "action": "mapped",
                             "timestamp": "2026-05-21T07:00:00+00:00",
-                            "author": {"category": "plugin", "name": "OpenCTIFeed-OpenCTI", "version": "2026.05.21"},
+                            "author": author,
                         }
                     ],
                     "timestamp": "2026-05-21T07:00:00+00:00",
@@ -110,41 +109,83 @@ class PluginTests(unittest.TestCase):
                 },
                 "dequeued": (
                     "opencti-feed.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa."
-                    "OpenCTIFeed-OpenCTI.2026.05.21.2026-05-21T07:00:00Z"
+                    f"OpenCTIFeed-OpenCTI.{plugin.VERSION}.2026-05-21T07:00:00Z"
                 ),
             },
         )
 
-    @mock.patch.object(dispatcher.DispatcherAPI, "submit_events")
-    def test_run_once_reads_state_processes_indicators_and_updates_state(self, mock_submit_events):
-        with tempfile.TemporaryDirectory() as state_dir:
-            plugin = self.create_plugin(state_directory=state_dir)
-            indicator_with_sha = OpenCTIIndicator(
-                id="indicator--1",
-                name="Known malware",
-                pattern="[file:hashes.'SHA-256' = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa']",
-                sha256="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                updated_at="2026-01-02T00:00:00.000Z",
-            )
-            indicator_without_sha = OpenCTIIndicator(
-                id="indicator--2",
-                name="MD5 only",
-                pattern="[file:hashes.MD5 = 'cccccccccccccccccccccccccccccccc']",
-                md5="cccccccccccccccccccccccccccccccc",
-                updated_at="2026-01-03T00:00:00.000Z",
-            )
 
-            with mock.patch("azul_plugin_opencti_feed.main.OpenCTIClient") as client_cls:
-                client_cls.return_value.__enter__.return_value.iter_indicators.return_value = [
-                    indicator_with_sha,
-                    indicator_without_sha,
-                ]
+def test_cli_resumes_feed_and_submits_azul_events(httpx_mock, monkeypatch, tmp_path):
+    sha256 = "a" * 64
+    last_update = "2026-01-01T00:00:00.000Z"
+    indicator_update = "2026-01-02T00:00:00.000Z"
+    state_path = tmp_path / "OpenCTI"
+    state_path.write_text(last_update, encoding="utf-8")
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "azul-plugin-opencti-feed",
+            "--server",
+            "https://azul.example",
+            "-c",
+            "opencti_url",
+            "https://opencti.example",
+            "-c",
+            "opencti_token",
+            "test-token",
+            "-c",
+            "state_directory",
+            str(tmp_path),
+        ],
+    )
 
-                processed = plugin.run_once()
+    dispatcher_response = {"total_ok": 1, "total_failures": 0, "failures": []}
+    dispatcher_url = "https://azul.example/api/v2/event"
+    httpx_mock.add_response(
+        method="POST", url=f"{dispatcher_url}?avro-format=false&model=plugin", json=dispatcher_response
+    )
+    indicators = [
+        {
+            "id": "indicator--1",
+            "name": "Known malware",
+            "pattern": f"[file:hashes.'SHA-256' = '{sha256}']",
+            "updated_at": indicator_update,
+            "objectLabel": [{"value": "malware"}],
+        },
+        {
+            "id": "indicator--2",
+            "name": "MD5 only",
+            "pattern": "[file:hashes.MD5 = 'cccccccccccccccccccccccccccccccc']",
+            "updated_at": "2026-01-03T00:00:00.000Z",
+        },
+    ]
+    httpx_mock.add_response(
+        method="POST",
+        url="https://opencti.example/graphql",
+        json={
+            "data": {
+                "indicators": {
+                    "pageInfo": {"hasNextPage": False, "endCursor": "cursor-2"},
+                    "edges": [{"node": indicator} for indicator in indicators],
+                }
+            }
+        },
+    )
+    httpx_mock.add_response(
+        method="POST", url=f"{dispatcher_url}?avro-format=false&model=status", json=dispatcher_response
+    )
 
-            assert processed == 1
-            assert Path(state_dir, "OpenCTI").read_text(encoding="utf-8") == "2026-01-02T00:00:00.000Z"
-            client_cls.return_value.__enter__.return_value.iter_indicators.assert_called_once_with(updated_after=None)
-            assert mock_submit_events.call_count == 2
-            assert mock_submit_events.call_args_list[0].args[1] == azm.ModelType.Plugin
-            assert mock_submit_events.call_args_list[1].args[1] == azm.ModelType.Status
+    main()
+
+    registration_request, feed_request, status_request = httpx_mock.get_requests()
+    registrations = [azm.PluginEvent.model_validate(event) for event in json.loads(registration_request.content)]
+    filters = json.loads(feed_request.content)["variables"]["filters"]["filters"]
+    assert filters[0]["values"] == [last_update]
+    (status,) = json.loads(status_request.content)
+    status_event = azm.StatusEvent.model_validate(status)
+    assert status_event.author in [event.author for event in registrations]
+    assert status_event.entity.status == azm.StatusEnum.COMPLETED
+    (result,) = status_event.entity.results
+    assert result.action == azm.BinaryAction.Mapped
+    assert result.entity.sha256 == sha256
+    assert state_path.read_text(encoding="utf-8") == indicator_update

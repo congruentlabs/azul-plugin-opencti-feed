@@ -6,6 +6,14 @@ This is the feed-side companion to `azul-plugin-opencti`: instead of checking on
 OpenCTI indicators and publishes matching binary metadata into Azul using the same dispatcher/status-event pattern as
 `AustralianCyberSecurityCentre/azul-plugin-report-feeds`.
 
+## Compatibility
+
+The plugin targets [Azul 13.1.0](https://github.com/AustralianCyberSecurityCentre/azul-app/releases/tag/azul-13.1.0).
+The lockfile uses `azul-bedrock` 13.0.86 and `azul-runner` 13.0.109 from PyPI.
+
+The GraphQL indicator query has been validated against the schema for
+[OpenCTI 7.261210.0](https://github.com/OpenCTI-Platform/opencti/releases/tag/7.261210.0).
+
 ## Features
 
 - Pages through OpenCTI indicators with direct GraphQL requests over `httpx`

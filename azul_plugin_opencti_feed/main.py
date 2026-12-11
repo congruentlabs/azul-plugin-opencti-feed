@@ -26,7 +26,7 @@ ftInt, ftStr = (FeatureType.Integer, FeatureType.String)
 class AzulPluginOpenCTIFeed(Plugin):
     """Batch plugin that ingests OpenCTI file-hash indicators into Azul."""
 
-    VERSION = "2026.05.21"
+    VERSION = "2026.12.11"
     SETTINGS = add_settings(
         opencti_url=(str, ""),
         opencti_token=(str, ""),
@@ -39,7 +39,6 @@ class AzulPluginOpenCTIFeed(Plugin):
         feed_security=(str, "OFFICIAL"),
         namespace_suffix=(str, ""),
     )
-    ENTITY_TYPE = ""
     FEATURES = [
         Feature("cti_indicator_id", desc="OpenCTI indicator ID ingested into Azul", type=ftStr),
         Feature("cti_indicator_name", desc="OpenCTI indicator name ingested into Azul", type=ftStr),
@@ -85,7 +84,7 @@ class AzulPluginOpenCTIFeed(Plugin):
         """Read OpenCTI once, submit mapped events to Azul, and update feed state."""
         os.makedirs(self.cfg.state_directory, exist_ok=True)
         registration = azr_network_transform.get_registrations(self)
-        self.dp.submit_events(registration, azm.ModelType.Plugin)
+        self.dp.submit_events(registration, model=azm.ModelType.Plugin)
 
         processed = 0
         last_state = self._load_state()
@@ -135,7 +134,7 @@ class AzulPluginOpenCTIFeed(Plugin):
                 results=[event],
             ),
         )
-        self.dp.submit_events([status_event], azm.ModelType.Status)
+        self.dp.submit_events([status_event], model=azm.ModelType.Status)
         return event
 
     def _gen_indicator_event(self, indicator: OpenCTIIndicator) -> azm.BinaryEvent:

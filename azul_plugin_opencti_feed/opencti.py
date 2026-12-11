@@ -79,11 +79,7 @@ class OpenCTIClient:
             created_at
             updated_at
             objectLabel {
-              edges {
-                node {
-                  value
-                }
-              }
+              value
             }
             externalReferences {
               edges {
@@ -168,7 +164,7 @@ class OpenCTIClient:
         if updated_after:
             filters.append(
                 {
-                    "key": "updated_at",
+                    "key": ["updated_at"],
                     "values": [updated_after],
                     "operator": "gt",
                     "mode": "or",
@@ -182,11 +178,9 @@ class OpenCTIClient:
             return []
         return [edge.get("node") or {} for edge in connection.get("edges") or []]
 
-    @classmethod
-    def _labels(cls, node: dict[str, Any]) -> list[str]:
-        return sorted(
-            label.get("value", "") for label in cls._edge_nodes(node.get("objectLabel")) if label.get("value")
-        )
+    @staticmethod
+    def _labels(node: dict[str, Any]) -> list[str]:
+        return sorted(label["value"] for label in node.get("objectLabel") or [] if label.get("value"))
 
     @classmethod
     def _external_references(cls, node: dict[str, Any]) -> list[str]:
