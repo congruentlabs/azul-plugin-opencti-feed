@@ -12,6 +12,7 @@ ARG UV_INDEX_URL
 ARG UV_INSECURE_HOST
 ARG GIT_BRANCH_NAME
 ARG PACKAGE_VERSION=0.0.0
+ARG UV_VERSION=0.13.14
 ENV UV_PROJECT_ENVIRONMENT=/usr/local
 ENV SETUPTOOLS_SCM_PRETEND_VERSION=$PACKAGE_VERSION
 ENV SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AZUL_PLUGIN_OPENCTI_FEED=$PACKAGE_VERSION
@@ -24,7 +25,7 @@ RUN apt-get update && \
     rm -rf /tmp/src/debian.txt /var/lib/apt/lists/*
 
 COPY ./ /tmp/src
-RUN pip install uv
+RUN pip install "uv==$UV_VERSION"
 WORKDIR /tmp/src
 RUN uv sync --frozen --no-editable
 RUN uv pip install --system hatchling hatch-vcs
